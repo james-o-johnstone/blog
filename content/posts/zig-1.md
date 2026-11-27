@@ -38,3 +38,4 @@ The GPU work is essentially: allocate a buffer, upload tensors, dispatch a compu
 
 1. [Implementing a GGUF Parser in Zig]({{< ref "zig-2.md" >}})
 2. [Memory-mapping GGUF tensor data in Zig]({{< ref "zig-3.md" >}})
+3. [CPU-only Matrix Multiplication in Zig]({{< ref "zig-4.md" >}})
