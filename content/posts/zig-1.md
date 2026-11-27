@@ -37,3 +37,4 @@ The GPU work is essentially: allocate a buffer, upload tensors, dispatch a compu
 ## Posts in this series
 
 1. [Implementing a GGUF Parser in Zig]({{< ref "zig-2.md" >}})
+2. [Memory-mapping GGUF tensor data in Zig]({{< ref "zig-3.md" >}})
