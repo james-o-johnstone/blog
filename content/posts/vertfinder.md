@@ -31,9 +31,9 @@ For each region, the first step is to download the OSM data from Geofabrik. I st
 
 OSM has [ways](https://wiki.openstreetmap.org/wiki/Way), which represent linear features on the ground such as roads and trails.
 
-After sourcing the OSM data, the first processing step is to extract all runnable ways, e.g. non-private roads and trails. [`HIGHWAY_TYPES`](https://github.com/james-o-johnstone/vertfinder-pipeline/blob/2e0265c3ca0774adc500a315650124db14bf3966/src/vertfinder_pipeline/process.py#L55) has the full list.
+After sourcing the OSM data, the first processing step is to extract all runnable ways, e.g. non-private roads and trails. [`HIGHWAY_TYPES`](https://github.com/james-o-johnstone/vertfinder-pipeline/blob/a76c7a7b97f847f6c4dd457e8d97c62c6ac27b67/src/vertfinder_pipeline/process.py#L55) has the full list.
 
-The pipeline stores these runnable ways in a SQLite [`GraphStore`](https://github.com/james-o-johnstone/vertfinder-pipeline/blob/2e0265c3ca0774adc500a315650124db14bf3966/src/vertfinder_pipeline/disk_graph.py#L31), along with the latitude and longitude of every node in them, for elevation lookups later.
+The pipeline stores these runnable ways in a SQLite [`GraphStore`](https://github.com/james-o-johnstone/vertfinder-pipeline/blob/a76c7a7b97f847f6c4dd457e8d97c62c6ac27b67/src/vertfinder_pipeline/disk_graph.py#L31), along with the latitude and longitude of every node in them, for elevation lookups later.
 
 In OSM, a way has a way ID and an ordered list of node IDs, e.g.:
 
@@ -64,7 +64,7 @@ The pipeline stores the chained ways in a `chains` table in SQLite, with the nod
 
 ### Choosing an elevation model
 
-I compared Copernicus GLO-30 and [Viewfinder Panoramas' 1 arcsecond data](https://viewfinderpanoramas.org/dem1d.html), put together by Jonathan de Ferranti, and wrote an [audit skill](https://github.com/james-o-johnstone/vertfinder-pipeline/blob/2e0265c3ca0774adc500a315650124db14bf3966/.claude/skills/auditing-climb-quality/SKILL.md) to compare climb quality between pipeline runs.
+I compared Copernicus GLO-30 and [Viewfinder Panoramas' 1 arcsecond data](https://viewfinderpanoramas.org/dem1d.html), put together by Jonathan de Ferranti, and wrote an [audit skill](https://github.com/james-o-johnstone/vertfinder-pipeline/blob/a76c7a7b97f847f6c4dd457e8d97c62c6ac27b67/.agents/skills/auditing-climb-quality/SKILL.md) to compare climb quality between pipeline runs.
 
 Copernicus GLO-30 includes trees and buildings, which produced false gradients on climbs in cities and woods. I noticed this when spot-checking various climbs in Paris against Street View. Rue de Maubeuge was the worst one I found. Copernicus had the first 100 m at 12%, when it's actually closer to 2%.
 
@@ -85,7 +85,7 @@ Copernicus remains an option for regions Viewfinder's 1 arcsecond data doesn't c
 
 For each chain in `chains`, the pipeline samples the elevation model at each node's latitude and longitude and writes the result to a separate `heights` table.
 
-With heights in place, the pipeline [splits each chain wherever it changes direction](https://github.com/james-o-johnstone/vertfinder-pipeline/blob/2e0265c3ca0774adc500a315650124db14bf3966/src/vertfinder_pipeline/process.py#L199), i.e. where it goes up and then back down by at least 5 m, or down and then up. Each uphill part is then a candidate climb.
+With heights in place, the pipeline [splits each chain wherever it changes direction](https://github.com/james-o-johnstone/vertfinder-pipeline/blob/a76c7a7b97f847f6c4dd457e8d97c62c6ac27b67/src/vertfinder_pipeline/process.py#L199), i.e. where it goes up and then back down by at least 5 m, or down and then up. Each uphill part is then a candidate climb.
 
 ### Selecting the steep core of a climb
 
@@ -101,7 +101,7 @@ Some climbs have a long flat section at the start or end, which isn't useful for
      └──────────────────────── distance
 ```
 
-The next step is to [walk through each node in the climb](https://github.com/james-o-johnstone/vertfinder-pipeline/blob/2e0265c3ca0774adc500a315650124db14bf3966/src/vertfinder_pipeline/process.py#L327) and calculate how much it has climbed since the start.
+The next step is to [walk through each node in the climb](https://github.com/james-o-johnstone/vertfinder-pipeline/blob/a76c7a7b97f847f6c4dd457e8d97c62c6ac27b67/src/vertfinder_pipeline/process.py#L327) and calculate how much it has climbed since the start.
 
 Each node gets a score for how much more it has climbed than a steady 3%:
 
