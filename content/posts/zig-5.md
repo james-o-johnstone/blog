@@ -2,7 +2,10 @@
 title: "3. Implementing a (naive) Byte Pair Encoding (BPE) Tokenizer in Zig"
 date: 2026-12-09T19:19:02Z
 draft: false
+description: "Writing a naive BPE tokenizer in Zig: loading the vocab and merges from a GGUF file, encoding text with byte fallback, and decoding IDs back to text."
 ---
+
+This continues from [part 2]({{< ref "zig-4.md" >}}) of the [ZigLM series]({{< ref "zig-1.md" >}}).
 
 The purpose of a tokenizer is to `encode` input text into a list of token IDs that the model understands, and `decode` the token IDs the model outputs into human readable text. Each model has a "vocabulary" which is a set of tokens that the model knows, and each token in the vocabulary has an ID corresponding to its position in the vocabulary.
 
@@ -13,15 +16,15 @@ Input text -> Tokenized text -> Token IDs
 "The brown dog playfully chased the swift fox" -> "The", "brown", "dog"... -> 7, 0, 1
 ```
 
-# Byte Pair Encoding (BPE)
+## Byte Pair Encoding (BPE)
 
 Byte pair encoding (BPE) is a more sophisticated tokenization scheme which also supports encoding of unknown words (with additional benefits listed [here](https://github.com/openai/tiktoken#what-is-bpe-anyway)). In the simple tokenization scheme above, if some word does not exist in the vocab, then it will get an `unknown` token, whereas BPE can handle this by breaking unknown words down into subwords, individual characters or even raw bytes. This handling of unknown tokens means that the tokenizer can encode any text, even if it didn't appear in the training data.
 
-In this post we'll write the simplest correct (naive) BPE tokenizer in Zig.
+In this post we'll write the simplest correct (naive) BPE tokenizer in Zig (0.16).
 
-# Sketching the tokenizer
+## Sketching the tokenizer
 
-Printing the tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf file again, we can see some of the important `tokenizer.*` parameters in the metadata:
+Printing the tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf file [again]({{< ref "zig-2.md" >}}), we can see some of the important `tokenizer.*` parameters in the metadata:
 
 ```
 tokenizer.ggml.model: "llama"
@@ -110,6 +113,8 @@ pub const Tokenizer = struct {
 };
 ```
 
+The strings themselves still belong to the GGUF metadata, and `deinit` only frees the arrays and maps, so the tokenizer must not outlive the metadata.
+
 We also need to extend the gguf parser to initialize the tokenizer:
 
 ```zig
@@ -148,7 +153,7 @@ fn loadTokenizer(metadata: std.StringHashMap(GgufMetadataKvT), allocator: std.me
 }
 ```
 
-# BPE Tokenizer Algorithm
+## BPE Tokenizer Algorithm
 
 Our new tokenizer has two goals:
 - encode: map an input string to the tokens specified in `tokens`, outputting an array of IDs.
@@ -158,7 +163,7 @@ Note that it is not the responsibility of the tokenizer to create token embeddin
 
 The first operation of the tokenizer is to split the text into single characters (Unicode codepoints), replace each space with `▁` and add a `▁` at the start. E.g. the text `the` becomes `▁ t h e`.
 
-The next operation is to iterate over the characters and find the highest priority adjacent pair, by looking up each pair of characters in the `merges` array, and merging the pair with the highest rank.
+The next operation is to iterate over the characters and find the highest priority adjacent pair, by looking up each pair of characters in `merge_rank`, and merging the pair with the highest rank. A pair's rank is its index in `merges`, so a lower number means a higher rank.
 
 For example, given our sampled merges array contains: `["▁ t", "e r", "i n", "▁ a", "e n", "o n", "▁t h", "▁ th", ...]`, say our input string was `therein`, which becomes `▁ t h e r e i n` after step one.
 
@@ -187,7 +192,9 @@ For `decode`, each ID in the array is looked up in `tokens`, and the strings are
 - convert `<0xXX>` tokens back into their raw bytes
 - replace each `▁` with a space, and drop the leading space
 
-# BPE Tokenizer Naive Implementation
+Note that this assumes `decode` is given the complete sequence and doesn't handle streaming. 
+
+## BPE Tokenizer Naive Implementation
 
 Let's start by defining the interfaces on our tokenizer:
 
@@ -251,7 +258,7 @@ test "decode" {
 For `encode`, the basic outline is:
 ```zig
 pub fn encode(self: *const Tokenizer, allocator: std.mem.Allocator, text: []const u8) ![]u32 {
-  // 1. replace all " " with "▁" and append "▁" to the start of the text
+  // 1. replace all " " with "▁" and prepend "▁" to the start of the text
 
   // 2. convert text to unicode codepoints
 
@@ -264,14 +271,14 @@ pub fn encode(self: *const Tokenizer, allocator: std.mem.Allocator, text: []cons
 }
 ```
 
-To start with we replace all " " and use Zig's [`std.unicode.Utf8View`](https://ziglang.org/documentation/master/std/#std.unicode.Utf8View) to convert the bytes to unicode codepoints:
+To start with we replace all " " and use Zig's [`std.unicode.Utf8View`](https://ziglang.org/documentation/0.16.0/std/#std.unicode.Utf8View) to convert the bytes to unicode codepoints:
 
 ```zig
 // 1. replace all " " with "▁"
 const replaced = try std.mem.replaceOwned(u8, allocator, text, " ", "▁");
 defer allocator.free(replaced);
 
-// append "▁" to the start of the text
+// prepend "▁" to the start of the text
 const s = try std.mem.concat(allocator, u8, &.{ "▁", replaced });
 defer allocator.free(s);
 
@@ -323,7 +330,7 @@ In order to merge pieces without any additional allocation, we can widen the lef
 bytes:  [ E2 | 96 | 81 | t  | h  | e  ]
 index:    0    1    2    3    4    5
 
-pieces: [0] ptr=0 len=4  "▁t"   <- widened to cover bytes 0..3
+pieces: [0] ptr=0 len=4  "▁t"   <- widened to cover bytes 0 to 3
         [1] ptr=3 len=1  "t"    <- now also covered by piece 0
         [2] ptr=4 len=1  "h"
         [3] ptr=5 len=1  "e"
@@ -376,7 +383,7 @@ The full encode function:
 
 ```zig
 pub fn encode(self: *const Tokenizer, allocator: std.mem.Allocator, text: []const u8) ![]u32 {
-  // 1. replace all " " with "▁" and append "▁" to the start of the text
+  // 1. replace all " " with "▁" and prepend "▁" to the start of the text
   const replaced = try std.mem.replaceOwned(u8, allocator, text, " ", "▁");
   defer allocator.free(replaced);
   const s = try std.mem.concat(allocator, u8, &.{ "▁", replaced });
@@ -483,6 +490,24 @@ test "round trip" {
 }
 ```
 
+## Comparing with llama.cpp
+
+To check our tokenizer against a real implementation, we can run llama.cpp's `llama-tokenize` tool on the same GGUF file:
+
+```
+$ llama-tokenize -m tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf -p "the therein" --log-disable
+     1 -> '<s>'
+   278 -> ' the'
+   727 -> ' there'
+   262 -> 'in'
+```
+
+Our `encode` produces the same IDs:
+
+```
+encode("the therein") = { 1, 278, 727, 262 }
+```
+
 # Optimizations in a real BPE implementation
 
 The naive implementation presented here is O(n²) because of the repeated loop over every pair with each merge. We also shift the array with `orderedRemove` which is expensive.
@@ -493,3 +518,5 @@ Real implementations, such as Hugging Face's Rust [`tokenizers`](https://github.
 - Fewer allocations: instead of building a `"left right"` string for every pair, the Hugging Face implementation looks up the pair of token IDs directly to get its merge rank and resulting token.
 
 Interestingly, Hugging Face still uses a naive approach like ours for short words ([`merge_multipass.rs`](https://github.com/huggingface/tokenizers/blob/0b753d0887da6e0f58162a80fe0246582856a3c1/tokenizers/tk-encode/src/models/bpe/merge_multipass.rs)), because it's faster there. Longer words use the priority queue, which is O(n log n).
+
+Next up: a transformer forward pass on the CPU.
