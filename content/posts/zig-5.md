@@ -113,8 +113,6 @@ pub const Tokenizer = struct {
 };
 ```
 
-The strings themselves still belong to the GGUF metadata, and `deinit` only frees the arrays and maps, so the tokenizer must not outlive the metadata.
-
 We also need to extend the gguf parser to initialize the tokenizer:
 
 ```zig
